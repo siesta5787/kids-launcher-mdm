@@ -35,6 +35,9 @@ private const val LOCKED_LOCK_TASK_FEATURES = DevicePolicyManager.LOCK_TASK_FEAT
 /** applicationId of the kids-mdm-browser fork - see [AppEnforcer.applyBrowserPolicy]. */
 private const val BROWSER_PACKAGE_NAME = "com.kidsmdm.browser"
 
+/** applicationId of Kids MDM IM - see [AppEnforcer.applyMessengerConfig]. */
+private const val MESSENGER_PACKAGE_NAME = "com.kidsmdm.im"
+
 /**
  * The set of packages [AppEnforcer] will ever consider suspending/hiding, and that
  * [com.kidslauncher.mdm.server.MdmSyncWorker]'s status report offers the admin site as
@@ -202,6 +205,10 @@ object AppEnforcer {
         applySideloadRestriction(dpm, admin, blockSideloading = !overrideActive)
 
         applyBrowserPolicy(dpm, admin, context, locked = !overrideActive)
+
+        // Settings, not restrictions: unaffected by the offline override / pause switch, and left
+        // as they are when there's no policy at all (OfflineOverride passes null).
+        if (policy != null) applyMessengerConfig(dpm, admin, context, policy)
     }
 
     /**
@@ -620,6 +627,56 @@ object AppEnforcer {
             Log.w(LOG_TAG, "Failed to set browser app restrictions", e)
         }
     }
+
+    /**
+     * Hands Kids MDM IM its parental controls as Android managed configuration - only a Device
+     * Owner can set it, so the kid can't. The messenger (v0.15+) reads it at start and on
+     * `ACTION_APPLICATION_RESTRICTIONS_CHANGED`, and does the "last change wins" itself: it applies
+     * everything when `revision` changes, and the PIN when the hash changes. Keys are a contract
+     * with kids-mdm-im's `KidsManagedConfig`:
+     *  - `pin_hash`/`pin_salt`: this device's offline override PIN (hex PBKDF2, see
+     *    [OfflineOverride]), used as the messenger's parental PIN. Sent whenever one is set,
+     *    even before the server's Messenger page has been saved.
+     *  - `revision` (string), and only when set on the server: `block_voice_calls`,
+     *    `block_video_calls`, `approved_contacts_only` (booleans), `approved_contacts` (JSON array
+     *    of `{address, label}`), `mollysocket_url`.
+     * Only written when it differs from what's already set, since every write wakes the messenger.
+     */
+    internal fun applyMessengerConfig(dpm: DevicePolicyManager, admin: ComponentName, context: Context, policy: PolicyResponse) {
+        try {
+            context.packageManager.getApplicationInfo(MESSENGER_PACKAGE_NAME, 0)
+        } catch (e: PackageManager.NameNotFoundException) {
+            return
+        }
+
+        val bundle = Bundle()
+        if (!policy.overridePinHash.isNullOrEmpty() && !policy.overridePinSalt.isNullOrEmpty()) {
+            bundle.putString("pin_hash", policy.overridePinHash)
+            bundle.putString("pin_salt", policy.overridePinSalt)
+        }
+        policy.imConfig?.let { config ->
+            bundle.putString("revision", config.revision.toString())
+            config.blockVoiceCalls?.let { bundle.putBoolean("block_voice_calls", it) }
+            config.blockVideoCalls?.let { bundle.putBoolean("block_video_calls", it) }
+            config.approvedContactsOnly?.let { bundle.putBoolean("approved_contacts_only", it) }
+            bundle.putString("approved_contacts", ServerJson.encodeToString(config.approvedContacts))
+            config.mollysocketUrl?.takeIf { it.isNotBlank() }?.let { bundle.putString("mollysocket_url", it) }
+        }
+
+        try {
+            val current = dpm.getApplicationRestrictions(admin, MESSENGER_PACKAGE_NAME)
+            if (sameValues(current, bundle)) return
+            dpm.setApplicationRestrictions(admin, MESSENGER_PACKAGE_NAME, bundle)
+            Log.i(LOG_TAG, "Updated the messenger's settings")
+        } catch (e: Exception) {
+            Log.w(LOG_TAG, "Failed to set messenger app restrictions", e)
+        }
+    }
+
+    /** Same keys with the same values - only strings and booleans are used here. */
+    @Suppress("DEPRECATION")
+    private fun sameValues(a: Bundle, b: Bundle): Boolean =
+        a.keySet() == b.keySet() && a.keySet().all { a.get(it) == b.get(it) }
 
     /**
      * Suspends/hides a single newly-installed package immediately if it's not on the current

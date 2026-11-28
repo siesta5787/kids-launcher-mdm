@@ -37,6 +37,8 @@ import kotlinx.serialization.Serializable
  * see [com.kidslauncher.mdm.server.AppGroups]. Empty from servers older than v0.23.0.
  * [vpnBypassPackages] are apps left out of [com.kidslauncher.mdm.server.KidVpnService]'s tunnel
  * entirely, for apps that refuse to work while a VPN is running (server v0.26.0+).
+ * [imConfig] is Kids MDM IM's parental controls from the server's Messenger page (server v0.28.0+,
+ * null until that page is saved) - see [AppEnforcer.applyMessengerConfig].
  */
 @Serializable
 data class PolicyResponse(
@@ -61,4 +63,5 @@ data class PolicyResponse(
     val lockOverrideUntilMs: Long? = null,
     val appGroups: List<AppGroupPolicy> = emptyList(),
     val vpnBypassPackages: List<String> = emptyList(),
+    val imConfig: ImConfig? = null,
 )
