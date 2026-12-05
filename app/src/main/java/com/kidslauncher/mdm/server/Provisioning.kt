@@ -89,12 +89,38 @@ fun applyNativeProvisioningExtrasOnce(
         return
     }
 
+    applyProvisioningExtrasInBackground(context, extras, source = "provisioning QR", syncAfter = false, onDone)
+}
+
+/**
+ * Saves [extras] and enrolls on [Dispatchers.IO] without blocking the caller (an activity or a
+ * receiver), then runs [onDone] either way. With [syncAfter], a successful enroll is followed
+ * straight away by a full sync, so the parent's policy (kiosk, debugging block, ...) applies now
+ * rather than on the next timer tick - not for the native QR flow, whose setup wizard is still
+ * running at that point and shouldn't have apps hidden underneath it.
+ */
+fun applyProvisioningExtrasInBackground(
+    context: Context,
+    extras: ProvisioningExtras,
+    source: String,
+    syncAfter: Boolean,
+    onDone: () -> Unit = {},
+) {
     val appContext = context.applicationContext
     CoroutineScope(Dispatchers.IO).launch {
         try {
             applyProvisioningExtras(appContext, extras)
-                .onSuccess { Log.i(LOG_TAG, "Auto-enrolled from provisioning QR") }
-                .onFailure { e -> Log.w(LOG_TAG, "Auto-enroll from provisioning QR failed", e) }
+                .onSuccess {
+                    Log.i(LOG_TAG, "Auto-enrolled from $source")
+                    if (syncAfter) {
+                        try {
+                            performMdmSync(appContext)
+                        } catch (e: Exception) {
+                            Log.w(LOG_TAG, "First sync after enrolling from $source failed", e)
+                        }
+                    }
+                }
+                .onFailure { e -> Log.w(LOG_TAG, "Auto-enroll from $source failed", e) }
         } finally {
             onDone()
         }

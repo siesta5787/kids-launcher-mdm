@@ -39,6 +39,8 @@ import kotlinx.serialization.Serializable
  * entirely, for apps that refuse to work while a VPN is running (server v0.26.0+).
  * [imConfig] is Kids MDM IM's parental controls from the server's Messenger page (server v0.28.0+,
  * null until that page is saved) - see [AppEnforcer.applyMessengerConfig].
+ * [allowDebugging] is the server's per-device "Allow debugging" (server v0.29.0+); false blocks
+ * USB / Wireless debugging and Developer options - see [AppEnforcer.applyDebuggingRestriction].
  */
 @Serializable
 data class PolicyResponse(
@@ -64,4 +66,5 @@ data class PolicyResponse(
     val appGroups: List<AppGroupPolicy> = emptyList(),
     val vpnBypassPackages: List<String> = emptyList(),
     val imConfig: ImConfig? = null,
+    val allowDebugging: Boolean = false,
 )

@@ -204,6 +204,8 @@ object AppEnforcer {
 
         applySideloadRestriction(dpm, admin, blockSideloading = !overrideActive)
 
+        applyDebuggingRestriction(dpm, admin, policy, overrideActive)
+
         applyBrowserPolicy(dpm, admin, context, locked = !overrideActive)
 
         // Settings, not restrictions: unaffected by the offline override / pause switch, and left
@@ -573,6 +575,33 @@ object AppEnforcer {
     private fun applySideloadRestriction(dpm: DevicePolicyManager, admin: ComponentName, blockSideloading: Boolean) {
         setRestriction(dpm, admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, blockSideloading)
         setRestriction(dpm, admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY, blockSideloading)
+    }
+
+    /**
+     * USB / Wireless debugging (adb) can undo every other restriction here, so it's blocked with
+     * `DISALLOW_DEBUGGING_FEATURES` unless the parent ticked "Allow debugging" on the server
+     * ([PolicyResponse.allowDebugging], server v0.29.0+; older servers never send it, which also
+     * means blocked). Android then switches `ADB_ENABLED`/`ADB_WIFI_ENABLED` off itself and the
+     * Settings app treats Developer options as unavailable (Build number taps no longer turn them
+     * on). A Device Owner can't switch the Developer options toggle itself - that's why
+     * kid-phone-server's "Set up over Wi-Fi" does it over adb as its last step.
+     *
+     * Opened, like everything else, while the offline override or the pause switch is active - a
+     * parent with the PIN may need adb to recover a broken phone. Left untouched with no policy
+     * and no override (before the first sync): the server's Wi-Fi setup is still using adb then.
+     */
+    private fun applyDebuggingRestriction(
+        dpm: DevicePolicyManager,
+        admin: ComponentName,
+        policy: PolicyResponse?,
+        overrideActive: Boolean,
+    ) {
+        when {
+            overrideActive -> setRestriction(dpm, admin, UserManager.DISALLOW_DEBUGGING_FEATURES, false)
+            policy != null -> setRestriction(
+                dpm, admin, UserManager.DISALLOW_DEBUGGING_FEATURES, !policy.allowDebugging
+            )
+        }
     }
 
     /**

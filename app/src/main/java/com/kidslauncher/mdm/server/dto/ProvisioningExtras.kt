@@ -1,5 +1,6 @@
 package com.kidslauncher.mdm.server.dto
 
+import android.content.Intent
 import android.os.PersistableBundle
 import org.json.JSONObject
 
@@ -29,6 +30,22 @@ data class ProvisioningExtras(
             return ProvisioningExtras(
                 serverUrl = serverUrl,
                 tailscaleAuthKey = bundle.getString("tailscale_auth_key").orEmpty(),
+                enrollmentCode = enrollmentCode,
+            )
+        }
+
+        /**
+         * `am start --es server_url ... --es tailscale_auth_key ... --es enrollment_code ...` from
+         * kid-phone-server's "Set up over Wi-Fi" - see [com.kidslauncher.mdm.server.AdbSetupActivity].
+         */
+        fun fromIntentExtras(intent: Intent?): ProvisioningExtras? {
+            intent ?: return null
+            val serverUrl = intent.getStringExtra("server_url").orEmpty().trim()
+            val enrollmentCode = intent.getStringExtra("enrollment_code").orEmpty().trim()
+            if (serverUrl.isBlank() || enrollmentCode.isBlank()) return null
+            return ProvisioningExtras(
+                serverUrl = serverUrl,
+                tailscaleAuthKey = intent.getStringExtra("tailscale_auth_key").orEmpty().trim(),
                 enrollmentCode = enrollmentCode,
             )
         }

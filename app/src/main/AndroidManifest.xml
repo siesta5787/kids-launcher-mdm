@@ -188,6 +188,18 @@
             </intent-filter>
         </activity>
 
+        <!-- kid-phone-server's "Set up over Wi-Fi" hands the server URL / Tailscale key /
+             enrollment code over with `am start` from adb. MANAGE_PROFILE_AND_DEVICE_OWNERS is
+             held by adb's shell (and the system) but can't be granted to a normal app, so no
+             other app on the phone can start this and redirect the launcher. -->
+        <activity
+            android:name=".server.AdbSetupActivity"
+            android:exported="true"
+            android:permission="android.permission.MANAGE_PROFILE_AND_DEVICE_OWNERS"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- Not externally reachable - only ever triggered via the PendingIntent passed to
              PackageInstaller.Session.commit() in AppInstaller.kt, for every tracked app's
              install/update, including the launcher's own self-update. -->
