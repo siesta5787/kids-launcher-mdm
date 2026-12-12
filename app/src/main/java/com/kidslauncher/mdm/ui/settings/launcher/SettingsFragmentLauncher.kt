@@ -29,10 +29,11 @@ import com.kidslauncher.mdm.server.MdmDeviceAdminReceiver
 import com.kidslauncher.mdm.server.QuickControls
 import com.kidslauncher.mdm.server.UnifiedPushRegistrationReceiver
 import com.kidslauncher.mdm.server.UnifiedPushRelay
+import com.kidslauncher.mdm.server.EnrollOutcome
 import com.kidslauncher.mdm.server.applyProvisioningExtras
+import com.kidslauncher.mdm.server.enrollWithCode
+import com.kidslauncher.mdm.server.lastEnrollStatus
 import com.kidslauncher.mdm.server.cachedPolicy
-import com.kidslauncher.mdm.server.createMdmApi
-import com.kidslauncher.mdm.server.dto.EnrollRequest
 import com.kidslauncher.mdm.server.dto.ProvisioningExtras
 import com.kidslauncher.mdm.server.performBrowserHistorySync
 import com.kidslauncher.mdm.server.performJournalSync
@@ -232,6 +233,7 @@ class SettingsFragmentLauncher : PreferenceFragmentCompat() {
     override fun onResume() {
         super.onResume()
         val context = requireContext()
+        updateEnrollSummary()
         findPreference<Preference>("settings_mdm_usage_access")?.summary = getString(
             if (AppGroups.hasUsageAccess(context)) {
                 R.string.settings_mdm_usage_access_granted
@@ -337,33 +339,39 @@ class SettingsFragmentLauncher : PreferenceFragmentCompat() {
             return
         }
 
+        val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
-            val outcome = try {
-                val response = createMdmApi(serverUrl).enroll(EnrollRequest(enrollmentCode))
-                val body = response.body()
-                if (response.isSuccessful && body != null) {
-                    Result.success(body)
-                } else {
-                    Result.failure(Exception("HTTP ${response.code()}"))
-                }
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
+            // Same path as setup over Wi-Fi / the setup QR: brings the tailnet up first, and keeps
+            // the code for a retry if the server can't be reached right now.
+            val outcome = enrollWithCode(appContext, serverUrl, enrollmentCode)
+            withContext(Dispatchers.Main) { showEnrollOutcome(context, outcome) }
+            if (outcome == EnrollOutcome.Enrolled) performMdmSync(appContext)
+        }
+    }
 
-            withContext(Dispatchers.Main) {
-                outcome.onSuccess { enrollResponse ->
-                    mdm.deviceToken(enrollResponse.deviceToken)
-                    mdm.enrolled(true)
-                    Toast.makeText(context, R.string.toast_mdm_enroll_success, Toast.LENGTH_LONG)
-                        .show()
-                }.onFailure { e ->
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.toast_mdm_enroll_failure, e.message),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
+    /** Toast for an enroll attempt, plus a refresh of the status line under "Enroll with code". */
+    private fun showEnrollOutcome(context: Context, outcome: EnrollOutcome) {
+        val text = when (outcome) {
+            EnrollOutcome.Enrolled -> context.getString(R.string.toast_mdm_enroll_success)
+            is EnrollOutcome.Rejected -> context.getString(R.string.toast_mdm_enroll_failure, outcome.message)
+            is EnrollOutcome.Failed -> context.getString(R.string.toast_mdm_still_enrolling, outcome.message)
+            EnrollOutcome.Superseded -> null
+        }
+        text?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+        if (isAdded) updateEnrollSummary()
+    }
+
+    /** "Enrolled", or what the last attempt ran into (and whether it's still being retried). */
+    private fun updateEnrollSummary() {
+        val mdm = LauncherPreferences.mdm()
+        val status = lastEnrollStatus()
+        findPreference<Preference>("settings_mdm_enroll_now")?.summary = when {
+            !mdm.deviceToken().isNullOrBlank() && mdm.pendingEnrollmentCode().isNullOrBlank() ->
+                getString(R.string.settings_mdm_enroll_status_enrolled)
+            status == null -> null
+            !mdm.pendingEnrollmentCode().isNullOrBlank() ->
+                getString(R.string.settings_mdm_enroll_status_retrying, status.first, status.second)
+            else -> getString(R.string.settings_mdm_enroll_status_failed, status.first, status.second)
         }
     }
 
@@ -424,9 +432,8 @@ class SettingsFragmentLauncher : PreferenceFragmentCompat() {
         CoroutineScope(Dispatchers.IO).launch {
             val outcome = applyProvisioningExtras(appContext, extras)
             withContext(Dispatchers.Main) {
-                outcome.onSuccess {
-                    Toast.makeText(context, R.string.toast_mdm_enroll_success, Toast.LENGTH_LONG)
-                        .show()
+                showEnrollOutcome(context, outcome)
+                if (isAdded) {
                     // Refresh preference summaries in place - applyProvisioningExtras persisted
                     // new values this screen already read into local vals in onCreatePreferences,
                     // so those closures' captured Preference views need an explicit update rather
@@ -438,12 +445,6 @@ class SettingsFragmentLauncher : PreferenceFragmentCompat() {
                     findPreference<Preference>(mdm.keys().serverUrl())?.summary = mdm.serverUrl()
                     findPreference<Preference>(mdm.keys().tailscaleAuthKey())?.summary =
                         tailscaleAuthKeySummary(context, mdm.tailscaleAuthKey())
-                }.onFailure { e ->
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.toast_mdm_enroll_failure, e.message),
-                        Toast.LENGTH_LONG
-                    ).show()
                 }
             }
         }
@@ -461,9 +462,17 @@ class SettingsFragmentLauncher : PreferenceFragmentCompat() {
      */
     private fun syncNowWithServer(context: Context) {
         val mdm = LauncherPreferences.mdm()
-        if (mdm.serverUrl().isNullOrBlank() || mdm.deviceToken().isNullOrBlank()) {
+        if (mdm.serverUrl().isNullOrBlank()) {
             Toast.makeText(context, R.string.toast_mdm_enroll_missing_fields, Toast.LENGTH_LONG)
                 .show()
+            return
+        }
+        // No token yet: only worth syncing if there's a pending code for performMdmSync to retry
+        // the enroll with - otherwise say what's actually missing (this used to claim the server
+        // URL wasn't set, even when it was).
+        val enrolling = mdm.deviceToken().isNullOrBlank()
+        if (enrolling && mdm.pendingEnrollmentCode().isNullOrBlank()) {
+            Toast.makeText(context, R.string.toast_mdm_not_enrolled, Toast.LENGTH_LONG).show()
             return
         }
 
@@ -478,9 +487,21 @@ class SettingsFragmentLauncher : PreferenceFragmentCompat() {
                 false
             }
             withContext(Dispatchers.Main) {
-                val messageRes =
-                    if (reachedServer) R.string.toast_mdm_sync_done else R.string.toast_mdm_sync_failed
-                Toast.makeText(context, messageRes, Toast.LENGTH_SHORT).show()
+                val stillNotEnrolled = LauncherPreferences.mdm().deviceToken().isNullOrBlank()
+                val status = lastEnrollStatus()
+                when {
+                    enrolling && stillNotEnrolled && status != null -> Toast.makeText(
+                        context,
+                        context.getString(R.string.toast_mdm_still_enrolling, status.second),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    else -> Toast.makeText(
+                        context,
+                        if (reachedServer) R.string.toast_mdm_sync_done else R.string.toast_mdm_sync_failed,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                if (isAdded) updateEnrollSummary()
             }
         }
     }

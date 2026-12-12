@@ -48,6 +48,12 @@ import eu.jonahbauer.android.preference.annotations.Preferences;
                         // flow on the phone. See TsnetClient.kt.
                         @Preference(name = "tailscale_auth_key", type = String.class),
                         @Preference(name = "enrolled", type = boolean.class, defaultValue = "false"),
+                        // The enrollment code from the last setup (Wi-Fi setup, setup QR or typed
+                        // in) while that enroll hasn't succeeded yet, so it can be retried - cleared
+                        // on success or once the server rejects it. See Provisioning.kt.
+                        @Preference(name = "pending_enrollment_code", type = String.class),
+                        // What the last enroll attempt ran into, shown under "Enroll with code".
+                        @Preference(name = "enroll_status", type = String.class),
                         @Preference(name = "kid_mode_policy", type = String.class),
                         // Current lock decision, persisted so LockActivity/HomeActivity can react
                         // via the usual SharedPreferences-listener pattern instead of a broadcast.

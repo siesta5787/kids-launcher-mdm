@@ -62,6 +62,9 @@ private val syncMutex = Mutex()
  */
 suspend fun performMdmSync(context: Context): Boolean = syncMutex.withLock {
     val mdm = LauncherPreferences.mdm()
+    // Not enrolled yet but holding a code an earlier attempt couldn't use (e.g. the tailnet wasn't
+    // up in time right after setup) - try it again first. A no-op once enrolled.
+    if (mdm.deviceToken().isNullOrBlank()) retryPendingEnrollment(context)
     val serverUrl = mdm.serverUrl()
     val deviceToken = mdm.deviceToken()
     if (serverUrl.isNullOrBlank() || deviceToken.isNullOrBlank()) {
