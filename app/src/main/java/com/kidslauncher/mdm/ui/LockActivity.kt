@@ -138,6 +138,7 @@ class LockActivity : UIObjectActivity() {
 
     override fun onResume() {
         super.onResume()
+        hideTaskbarOnTablets()
         ensureLockTaskEngaged()
     }
 
