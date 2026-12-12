@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.kidslauncher.mdm.Application
 import com.kidslauncher.mdm.R
 import com.kidslauncher.mdm.apps.AbstractDetailedAppInfo
+import com.kidslauncher.mdm.apps.MdmBlockedApps
 import com.kidslauncher.mdm.preferences.LauncherPreferences
 import com.kidslauncher.mdm.ui.list.apps.showAppContextMenu
 
@@ -78,10 +79,13 @@ class MinimalistHomeAdapter(private val activity: Activity) :
 
     fun updateAppsList() {
         val selection = LauncherPreferences.minimalist().apps() ?: emptySet()
+        // Same rule as the drawer (AppFilter): an app pinned here earlier must drop off once it's
+        // paused or no longer allowed - tapping it would only show "paused" or do nothing.
+        val blocked = MdmBlockedApps(activity)
         appsListDisplayed.clear()
         apps.value?.let { all ->
             appsListDisplayed.addAll(
-                all.filter { selection.contains(it.getRawInfo()) }
+                all.filter { selection.contains(it.getRawInfo()) && !blocked.isBlocked(it) }
                     .sortedBy { it.getCustomLabel(activity).lowercase() }
             )
         }
