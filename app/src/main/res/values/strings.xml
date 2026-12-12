@@ -102,6 +102,14 @@
     <string name="toast_mdm_enroll_missing_code">Enter the enrollment code shown on the admin site.</string>
     <string name="toast_mdm_enroll_success">Enrolled successfully.</string>
     <string name="toast_mdm_enroll_failure">Enrollment failed: %1$s</string>
+    <string name="toast_mdm_not_enrolled">This device isn\'t enrolled yet. Use \"Enroll with code\" with the code from the device\'s page on the server.</string>
+    <string name="toast_mdm_still_enrolling">Couldn\'t enroll yet - %1$s. It keeps trying in the background.</string>
+    <string name="settings_mdm_enroll_status_enrolled">Enrolled</string>
+    <string name="settings_mdm_enroll_status_retrying">Not enrolled yet - retrying. Last attempt (%1$s): %2$s</string>
+    <string name="settings_mdm_enroll_status_failed">Not enrolled. Last attempt (%1$s): %2$s</string>
+    <string name="enroll_error_rejected">the server didn\'t accept the enrollment code (it may have expired or already been used) - get a new code from the device\'s page</string>
+    <string name="enroll_error_http">the server answered with error %1$d</string>
+    <string name="enroll_error_unreachable">couldn\'t reach the server (%1$s)</string>
     <string name="toast_mdm_scan_qr_invalid">That QR code isn\'t a valid setup code from the admin site.</string>
     <string name="toast_mdm_scan_qr_cancelled">Scan cancelled.</string>
 
