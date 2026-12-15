@@ -281,6 +281,15 @@ private suspend fun checkForTrackedAppUpdates(context: Context, api: MdmApi) {
         if (update.releaseTag == known?.lastInstalledTag) {
             continue
         }
+        // Already on the phone at exactly this version - e.g. the launcher right after Set up over
+        // Wi-Fi installed it (that install isn't recorded here), or an app that came from the Play
+        // Store. Reinstalling the same build would only restart the app (for the launcher, its
+        // own process, mid-setup), so just remember it as installed.
+        if (update.versionCode != null && installedVersionCode(context, update) == update.versionCode) {
+            Log.i(LOG_TAG, "${update.name} ${update.releaseTag} is already installed - skipping")
+            TrackedAppUpdateState.recordInstalled(context, key, update.releaseTag)
+            continue
+        }
         val failedAt = known?.lastFailedAtMs
         if (update.releaseTag == known?.lastFailedTag &&
             failedAt != null &&
@@ -676,3 +685,14 @@ fun reevaluateLockReasonFromCache(context: Context) {
 // service (exempt from Doze by design, that's the entire point of a foreground service) to hold
 // its SSE connection open - it now also drives this periodic sync directly off its own timer
 // instead, so there's no second, Doze-vulnerable scheduling mechanism to keep reliable.
+
+/** The installed versionCode of [update]'s app for this user, or null if it isn't installed. */
+private fun installedVersionCode(context: Context, update: TrackedAppUpdate): Long? {
+    val packageName = if (update.isLauncher) context.packageName else update.packageName
+    if (packageName.isBlank()) return null
+    return try {
+        context.packageManager.getPackageInfo(packageName, 0).longVersionCode
+    } catch (e: PackageManager.NameNotFoundException) {
+        null
+    }
+}

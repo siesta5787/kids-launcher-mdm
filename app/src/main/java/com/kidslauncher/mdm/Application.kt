@@ -162,6 +162,14 @@ class Application : android.app.Application() {
 
     private val initialized = AtomicBoolean(false)
 
+    /** Whether this phone has been pointed at a server or enrolled (see [initAfterUnlock]). */
+    private fun hasServerSetup(): Boolean {
+        val mdm = LauncherPreferences.mdm()
+        return !mdm.serverUrl().isNullOrBlank() ||
+            !mdm.deviceToken().isNullOrBlank() ||
+            !mdm.pendingEnrollmentCode().isNullOrBlank()
+    }
+
     /**
      * Everything that used to run unconditionally in [onCreate]. Idempotent - called from
      * [onCreate] when already unlocked, from the ACTION_USER_UNLOCKED receiver otherwise, and by
@@ -180,7 +188,15 @@ class Application : android.app.Application() {
 
         // First time opening the app: set defaults
         // (the rest of first-launch setup happens in HomeActivity#onStart)
-        if (!LauncherPreferences.internal().started()) {
+        //
+        // "started" only becomes true once the home screen has been shown, so the process can
+        // start more than once before that - Set up over Wi-Fi enrolls and syncs from
+        // AdbSetupActivity before the home screen ever opens, and that first sync can reinstall
+        // the launcher (restarting it). Resetting again then wiped the server URL and token: the
+        // phone kept its hidden apps and kiosk (those live in Android) but never synced again
+        // ("Set the server URL first"). Defaults were already applied on the very first start,
+        // before anything could enroll, so skip the reset once there's any setup state.
+        if (!LauncherPreferences.internal().started() && !hasServerSetup()) {
             resetPreferences(this)
         }
 
