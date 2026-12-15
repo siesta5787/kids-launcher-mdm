@@ -24,6 +24,9 @@ data class TrackedAppUpdate(
      * and time left be measured in bytes rather than per file. */
     val size: Long? = null,
     val isLauncher: Boolean,
+    /** The release's versionCode, when the server could read its APK (server v0.31.4+) - lets the
+     * phone skip a release that's already installed at exactly this version. */
+    val versionCode: Long? = null,
     /** Split APKs (Google Play apps, server v0.24.0+) installed in the same session as
      * [downloadUrl]'s base APK - empty for a single-APK release. The server only sends these to
      * launchers that report a version code that can install them (v0.55.0+). */
