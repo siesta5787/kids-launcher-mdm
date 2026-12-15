@@ -17,6 +17,8 @@ import androidx.preference.PreferenceManager
 import com.kidslauncher.mdm.apps.AbstractAppInfo
 import com.kidslauncher.mdm.apps.AbstractDetailedAppInfo
 import com.kidslauncher.mdm.server.AppEnforcer
+import com.kidslauncher.mdm.server.KEYBOARD_PACKAGE_NAME
+import com.kidslauncher.mdm.server.KeyboardPolicy
 import com.kidslauncher.mdm.server.BootState
 import com.kidslauncher.mdm.server.CommandListenerService
 import com.kidslauncher.mdm.server.KidVpnService
@@ -24,6 +26,7 @@ import com.kidslauncher.mdm.preferences.LauncherPreferences
 import com.kidslauncher.mdm.preferences.migratePreferencesToNewVersion
 import com.kidslauncher.mdm.preferences.resetPreferences
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -78,6 +81,12 @@ class Application : android.app.Application() {
             p0?.let { packageName ->
                 CoroutineScope(Dispatchers.IO).launch {
                     AppEnforcer.enforceOnNewPackage(this@Application, packageName)
+                    // Kids MDM Keyboard just installed: make it the keyboard now, not at the next
+                    // sync. The short wait gives Android time to add it to its keyboard list.
+                    if (packageName == KEYBOARD_PACKAGE_NAME) {
+                        delay(3_000)
+                        KeyboardPolicy.enforceNow(this@Application)
+                    }
                 }
             }
         }
@@ -228,6 +237,9 @@ class Application : android.app.Application() {
         }
 
         loadApps()
+
+        // Switches straight back to Kids MDM Keyboard when the kid picks another one.
+        KeyboardPolicy.registerObserver(this)
 
         createNotificationChannels(this)
 

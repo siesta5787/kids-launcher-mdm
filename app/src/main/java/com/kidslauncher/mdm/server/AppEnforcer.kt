@@ -208,6 +208,10 @@ object AppEnforcer {
 
         applyBrowserPolicy(dpm, admin, context, locked = !overrideActive)
 
+        // After AppGroups.enforce/applyPackageStates above, so a keyboard just hidden or
+        // suspended there isn't forced as the default.
+        KeyboardPolicy.apply(context, dpm, admin, locked = !overrideActive)
+
         // Settings, not restrictions: unaffected by the offline override / pause switch, and left
         // as they are when there's no policy at all (OfflineOverride passes null).
         if (policy != null) applyMessengerConfig(dpm, admin, context, policy)
