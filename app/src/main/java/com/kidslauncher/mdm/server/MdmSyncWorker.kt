@@ -231,7 +231,13 @@ internal suspend fun dispatchPendingCommand(
             reportCommandResult(api, pending.id, ok, if (ok) "locked" else "failed to lock")
         }
 
-        "wipe" -> LocateCommands.wipe(dpm, admin)
+        "wipe" -> {
+            // Only a failure ever gets reported - a working wipe takes the phone (and this app)
+            // with it before anything could be sent.
+            LocateCommands.wipe(dpm, admin)?.let { error ->
+                reportCommandResult(api, pending.id, success = false, message = "failed to wipe: $error")
+            }
+        }
 
         "locate" -> reportCommandResult(api, pending.id, success = true, message = "attached to next report")
 

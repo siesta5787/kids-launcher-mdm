@@ -464,12 +464,23 @@ object LocateCommands {
         }
     }
 
-    /** Irreversible - the caller never gets an acknowledgement back, since the device is gone. */
-    fun wipe(dpm: DevicePolicyManager, admin: ComponentName) {
-        try {
-            dpm.wipeData(0)
+    /**
+     * Factory-resets the phone. Irreversible - on success nothing comes back, since the device is
+     * gone. Returns why it couldn't, or null once the reset has been started.
+     *
+     * `wipeDevice`, not `wipeData`: from Android 14 a Device Owner on the main user can't factory
+     * reset through `wipeData` any more (it throws), and this app targets Android 16 - the first
+     * real wipe (onn tablet, 2026-12-16) did nothing, and the exception was only logged. Flags 0:
+     * Factory Reset Protection is kept, so after the reset the phone asks for the Google account
+     * that was last on it (if any) - an anti-theft feature worth keeping for a lost phone.
+     */
+    fun wipe(dpm: DevicePolicyManager, admin: ComponentName): String? {
+        return try {
+            dpm.wipeDevice(0)
+            null
         } catch (e: Exception) {
             Log.w(LOG_TAG, "Failed to wipe device", e)
+            e.message ?: e.javaClass.simpleName
         }
     }
 }
