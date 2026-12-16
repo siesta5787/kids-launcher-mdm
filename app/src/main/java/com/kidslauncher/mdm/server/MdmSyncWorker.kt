@@ -22,6 +22,10 @@ import com.kidslauncher.mdm.server.dto.PolicyResponse
 import com.kidslauncher.mdm.server.dto.StatusReportRequest
 import com.kidslauncher.mdm.server.dto.TrackedAppUpdate
 import com.kidslauncher.mdm.preferences.LauncherPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.decodeFromString
@@ -47,6 +51,29 @@ private const val LOG_TAG = "MdmSyncWorker"
 // occasional redundant back-to-back sync when two triggers land close together, which is cheap
 // compared to a corrupted install.
 private val syncMutex = Mutex()
+
+// App downloads and installs run on their own, outside syncMutex (v0.62.0). Inside it, a slow or
+// stuck download held every later sync in the queue - including the push-nudged one that carries a
+// parent's remote Unlock - so a phone with an install pending couldn't be unlocked from the server.
+// Their own mutex keeps the original protection: never two update checks at once (the cache-file
+// race described above). A check that finds one already running just skips - the running one, or
+// the next sync, picks up whatever is new.
+private val appUpdateMutex = Mutex()
+private val appUpdateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+private fun startTrackedAppUpdates(context: Context, api: MdmApi) {
+    if (appUpdateMutex.isLocked) return
+    appUpdateScope.launch {
+        if (!appUpdateMutex.tryLock()) return@launch
+        try {
+            checkForTrackedAppUpdates(context.applicationContext, api)
+        } catch (e: Exception) {
+            Log.w(LOG_TAG, "Tracked app update check failed", e)
+        } finally {
+            appUpdateMutex.unlock()
+        }
+    }
+}
 
 /**
  * Combined heartbeat + policy sync: policy fetch/cache/evaluate, app allowlist + kiosk
@@ -83,8 +110,13 @@ suspend fun performMdmSync(context: Context): Boolean = syncMutex.withLock {
     val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
     val admin = ComponentName(context, MdmDeviceAdminReceiver::class.java)
 
+    // A lock-screen PIN entered since the last sync - tell the server before asking for policy,
+    // so the policy that comes back already reflects it (see PhoneUnlock).
+    PhoneUnlock.reportIfPending(api)
+
     val freshPolicy = fetchPolicy(api)
     if (freshPolicy != null) {
+        PhoneUnlock.onFreshPolicy()
         // Real server contact just succeeded - the offline override's whole job (bridging the gap
         // until the device can hear from the server again) is done, so let real policy reassert
         // immediately rather than waiting out the rest of its time window.
@@ -113,9 +145,7 @@ suspend fun performMdmSync(context: Context): Boolean = syncMutex.withLock {
     }
     val policy = freshPolicy ?: mdm.kidModePolicy()?.let { decodeCachedPolicy(it) }
 
-    val reason = if (OfflineOverride.isActive() || mdm.restrictionsPaused()) LockReason.NONE else {
-        KidModeEnforcer.evaluate(policy, Calendar.getInstance())
-    }
+    val reason = decideLockReason(policy)
     mdm.lockReason(reason)
 
     AppEnforcer.apply(context, policy)
@@ -149,7 +179,7 @@ suspend fun performMdmSync(context: Context): Boolean = syncMutex.withLock {
         Log.w(LOG_TAG, "Status report failed", e)
     }
 
-    checkForTrackedAppUpdates(context, api)
+    startTrackedAppUpdates(context, api)
     reportBlockedDnsEvents(context, api)
 
     return freshPolicy != null
@@ -665,12 +695,20 @@ fun cachedPolicy(): PolicyResponse? =
  * [AppEnforcer.applyLockTaskState]) - the lock screen relies on it to keep recents and the
  * notification shade closed, so it can't wait for the next full sync.
  */
+/** The bedtime/screen-time lock decision: none while the offline override, the pause switch or a
+ * lock-screen PIN unlock ([PhoneUnlock]) is in force, else the policy's schedule and overrides. */
+private fun decideLockReason(policy: PolicyResponse?): LockReason {
+    val mdm = LauncherPreferences.mdm()
+    if (OfflineOverride.isActive() || mdm.restrictionsPaused() || PhoneUnlock.isActive()) {
+        return LockReason.NONE
+    }
+    return KidModeEnforcer.evaluate(policy, Calendar.getInstance())
+}
+
 fun reevaluateLockReasonFromCache(context: Context) {
     val mdm = LauncherPreferences.mdm()
     val policy = mdm.kidModePolicy()?.let { decodeCachedPolicy(it) }
-    val reason = if (OfflineOverride.isActive() || mdm.restrictionsPaused()) LockReason.NONE else {
-        KidModeEnforcer.evaluate(policy, Calendar.getInstance())
-    }
+    val reason = decideLockReason(policy)
     if (mdm.lockReason() != reason) {
         mdm.lockReason(reason)
         AppEnforcer.applyLockTaskState(context.applicationContext, policy)

@@ -83,6 +83,12 @@ import eu.jonahbauer.android.preference.annotations.Preferences;
                         // StatusReportRequest.offlineOverrideUsed on the next successful sync, then
                         // cleared - so the parent notices even though the event itself was offline.
                         @Preference(name = "offline_override_used_pending_report", type = boolean.class, defaultValue = "false"),
+                        // The parent PIN typed on the lock screen (v0.62.0): lifts only the
+                        // screen-time lock until phone_unlock_until_ms (0 = none), then gets
+                        // reported to the server so its Screen time row shows it - see PhoneUnlock.
+                        @Preference(name = "phone_unlock_until_ms", type = long.class, defaultValue = "0"),
+                        @Preference(name = "phone_unlock_entered_at_ms", type = long.class, defaultValue = "0"),
+                        @Preference(name = "phone_unlock_reported", type = boolean.class, defaultValue = "false"),
                         // Manual emergency kill-switch, gated behind the same Settings PIN as
                         // enroll/sync - unlike offline_override_active this does NOT auto-clear on
                         // the next successful sync or after any timer; it stays off until a parent

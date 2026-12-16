@@ -21,10 +21,9 @@ import kotlinx.coroutines.sync.withLock
 private const val LOG_TAG = "Provisioning"
 
 /**
- * Saves the server URL/Tailscale key and enrolls in one shot from a [ProvisioningExtras] -
- * shared by [com.kidslauncher.mdm.server.MdmDeviceAdminReceiver.onProfileProvisioningComplete]
- * (Android's native zero-touch flow), the in-app QR scanner and [AdbSetupActivity], so there is
- * exactly one enroll code path regardless of how Device Owner was granted.
+ * Saves the server URL/Tailscale key and enrolls in one shot from a [ProvisioningExtras] - used by
+ * [AdbSetupActivity] (Set up over Wi-Fi). The Settings screen's manual "Enroll with code" goes
+ * through the same [enrollWithCode].
  *
  * The code is kept as [LauncherPreferences.mdm] `pending_enrollment_code` until the enroll
  * succeeds or the server rejects it, so a failed attempt gets retried (see [enrollWithCode]) instead
@@ -158,47 +157,11 @@ private const val RETRY_MAX_DELAY_MS = 60_000L
 /** Server-side enrollment codes from setup last 30 minutes - no point retrying past that. */
 private const val RETRY_WINDOW_MS = 30 * 60_000L
 
-private val nativeProvisioningExtrasHandled = AtomicBoolean(false)
-
-/**
- * Entry point for Android's native QR/zero-touch flow specifically. On Android 12+ the same
- * admin extras bundle reaches this app twice - once via [ProvisioningComplianceActivity]
- * (`ADMIN_POLICY_COMPLIANCE`) and once via
- * [MdmDeviceAdminReceiver.onProfileProvisioningComplete] - and which one fires (or whether both
- * do) varies by Android version and OEM setup wizard. Enrolling twice with the same single-use
- * enrollment code would at best log a spurious failure and at worst race two device tokens, so
- * only the first caller per process actually enrolls; the rest no-op.
- *
- * Fire-and-forget on [Dispatchers.IO] - callers are a setup-wizard-blocking activity and a
- * broadcast receiver, neither of which should wait out [TsnetClient]'s up-to-30s connect. [onDone]
- * runs after the attempt either way (or immediately if skipped), for the receiver's `goAsync()`.
- */
-fun applyNativeProvisioningExtrasOnce(
-    context: Context,
-    bundle: PersistableBundle?,
-    onDone: () -> Unit = {},
-) {
-    val extras = ProvisioningExtras.fromAdminExtrasBundle(bundle)
-    if (extras == null) {
-        Log.i(LOG_TAG, "No admin extras bundle from provisioning - skipping auto-enroll")
-        onDone()
-        return
-    }
-    if (!nativeProvisioningExtrasHandled.compareAndSet(false, true)) {
-        Log.i(LOG_TAG, "Provisioning extras already applied this process - skipping duplicate")
-        onDone()
-        return
-    }
-
-    applyProvisioningExtrasInBackground(context, extras, source = "provisioning QR", syncAfter = false, onDone)
-}
-
 /**
  * Saves [extras] and enrolls on [Dispatchers.IO] without blocking the caller (an activity or a
  * receiver), then runs [onDone] either way. With [syncAfter], a successful enroll is followed
  * straight away by a full sync, so the parent's policy (kiosk, debugging block, ...) applies now
- * rather than on the next timer tick - not for the native QR flow, whose setup wizard is still
- * running at that point and shouldn't have apps hidden underneath it.
+ * rather than on the next timer tick.
  */
 fun applyProvisioningExtrasInBackground(
     context: Context,

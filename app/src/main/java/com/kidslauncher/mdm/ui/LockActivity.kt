@@ -16,6 +16,7 @@ import com.kidslauncher.mdm.R
 import com.kidslauncher.mdm.databinding.ActivityLockBinding
 import com.kidslauncher.mdm.server.LockReason
 import com.kidslauncher.mdm.server.OfflineOverride
+import com.kidslauncher.mdm.server.PhoneUnlock
 import com.kidslauncher.mdm.server.reevaluateLockReasonFromCache
 import com.kidslauncher.mdm.preferences.LauncherPreferences
 
@@ -85,6 +86,7 @@ class LockActivity : UIObjectActivity() {
             setPositiveButton(android.R.string.ok, null)
         }.create()
         dialog.show()
+        hidePinFieldFromAutofill(dialog)
 
         // Overriding the positive button's listener after show() (rather than in the builder)
         // keeps the dialog open on a wrong code instead of dismissing - the whole point of a
@@ -94,7 +96,8 @@ class LockActivity : UIObjectActivity() {
             val input = dialog.findViewById<EditText>(R.id.dialog_offline_override_pin_input)
             val pin = input?.text?.toString().orEmpty()
             if (OfflineOverride.verifyPin(pin)) {
-                OfflineOverride.activate(this)
+                // Unlocks screen time only, like the server's Unlock - apps stay as they are.
+                PhoneUnlock.start(this)
                 dialog.dismiss()
                 finish()
             } else {

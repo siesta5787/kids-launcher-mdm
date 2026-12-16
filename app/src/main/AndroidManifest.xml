@@ -10,10 +10,6 @@
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
-    <!-- In-app "Scan setup QR" flow (SettingsFragmentLauncher, zxing-android-embedded) - Device
-         Owner self-grants this the same way as other prompt-free permissions elsewhere in this
-         file, so scanning never shows the runtime permission dialog. -->
-    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
@@ -163,30 +159,6 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
             </intent-filter>
         </receiver>
-
-        <!-- Android 12+ QR/zero-touch Device Owner provisioning hands off to these two right
-             after installing the APK - GMS setup wizards abort with "Can't set up device" if
-             either is missing. BIND_DEVICE_ADMIN means only the system can launch them. -->
-        <activity
-            android:name=".server.ProvisioningModeActivity"
-            android:exported="true"
-            android:permission="android.permission.BIND_DEVICE_ADMIN"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
-            <intent-filter>
-                <action android:name="android.app.action.GET_PROVISIONING_MODE" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
-        <activity
-            android:name=".server.ProvisioningComplianceActivity"
-            android:exported="true"
-            android:permission="android.permission.BIND_DEVICE_ADMIN"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
-            <intent-filter>
-                <action android:name="android.app.action.ADMIN_POLICY_COMPLIANCE" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
 
         <!-- kid-phone-server's "Set up over Wi-Fi" hands the server URL / Tailscale key /
              enrollment code over with `am start` from adb. MANAGE_PROFILE_AND_DEVICE_OWNERS is
