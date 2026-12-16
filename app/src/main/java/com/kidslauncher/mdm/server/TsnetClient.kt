@@ -238,7 +238,7 @@ object TsnetClient {
      * One-time move of tsnet's state from credential-encrypted to device-protected storage on the
      * first unlocked run after updating to v0.52.0. Copy-then-delete, not rename: the two storage
      * areas have different fscrypt policies, and the kernel refuses renames across them. Losing
-     * this state would be unrecoverable without re-scanning the setup QR, since the auth key is
+     * this state would be unrecoverable without setting the phone up again (or typing a fresh key in Settings), since the auth key is
      * deleted after joining - so the old copy is only removed once the new one verifiably exists.
      */
     private fun migrateStateDirIfNeeded(context: Context) {
@@ -266,7 +266,7 @@ object TsnetClient {
      * so it's deleted as soon as a connection has succeeded. Only called on a proven-working
      * connection, so a key that hasn't actually joined yet is never thrown away. If the identity is
      * ever lost (node removed in the Tailscale admin console, app data cleared), re-scanning the
-     * setup QR supplies a fresh key.
+     * a fresh key (setting the phone up again, or typing one in Settings).
      */
     private fun clearAuthKeyIfJoined(context: Context, authKey: String) {
         if (authKey.isBlank() || !launcherPreferencesReady || !hasSavedIdentity(context)) return

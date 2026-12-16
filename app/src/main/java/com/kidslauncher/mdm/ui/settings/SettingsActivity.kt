@@ -10,6 +10,7 @@ import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import com.kidslauncher.mdm.R
+import com.kidslauncher.mdm.ui.hidePinFieldFromAutofill
 import com.kidslauncher.mdm.databinding.SettingsBinding
 import com.kidslauncher.mdm.preferences.LauncherPreferences
 import com.kidslauncher.mdm.server.OfflineOverride
@@ -80,6 +81,7 @@ class SettingsActivity : UIObjectActivity() {
             setPositiveButton(android.R.string.ok, null)
         }.create()
         dialog.show()
+        hidePinFieldFromAutofill(dialog)
 
         // Overridden after show() so a wrong PIN re-prompts instead of dismissing/finishing.
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {

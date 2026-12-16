@@ -1,6 +1,5 @@
 package com.kidslauncher.mdm.ui.settings.launcher
 
-import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.ActivityNotFoundException
@@ -14,9 +13,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanIntentResult
-import com.journeyapps.barcodescanner.ScanOptions
 import com.kidslauncher.mdm.BuildConfig
 import com.kidslauncher.mdm.R
 import com.kidslauncher.mdm.copyToClipboard
@@ -25,16 +21,12 @@ import com.kidslauncher.mdm.server.TsnetClient
 import com.kidslauncher.mdm.server.AppEnforcer
 import com.kidslauncher.mdm.server.AppGroups
 import com.kidslauncher.mdm.server.OfflineOverride
-import com.kidslauncher.mdm.server.MdmDeviceAdminReceiver
-import com.kidslauncher.mdm.server.QuickControls
 import com.kidslauncher.mdm.server.UnifiedPushRegistrationReceiver
 import com.kidslauncher.mdm.server.UnifiedPushRelay
 import com.kidslauncher.mdm.server.EnrollOutcome
-import com.kidslauncher.mdm.server.applyProvisioningExtras
 import com.kidslauncher.mdm.server.enrollWithCode
 import com.kidslauncher.mdm.server.lastEnrollStatus
 import com.kidslauncher.mdm.server.cachedPolicy
-import com.kidslauncher.mdm.server.dto.ProvisioningExtras
 import com.kidslauncher.mdm.server.performBrowserHistorySync
 import com.kidslauncher.mdm.server.performJournalSync
 import com.kidslauncher.mdm.server.performMdmSync
@@ -75,13 +67,6 @@ private fun tailscaleAuthKeySummary(context: Context, value: String?): String =
  * The [SettingsFragmentLauncher] holds all of the app's settings on a single screen.
  */
 class SettingsFragmentLauncher : PreferenceFragmentCompat() {
-
-    // Must be registered unconditionally before the fragment reaches CREATED - registering this
-    // lazily inside a click listener (e.g. only when the "Scan setup QR" preference is tapped)
-    // throws, per the Activity Result API's own contract.
-    private val scanSetupQrLauncher = registerForActivityResult(ScanContract()) { result ->
-        handleSetupQrScanResult(result)
-    }
 
     /** True while restrictions are lifted only so the parent can grant usage access - restored in
      * [onResume] once they come back. See [openUsageAccessSettings]. */
@@ -139,12 +124,6 @@ class SettingsFragmentLauncher : PreferenceFragmentCompat() {
                 mdm.tailscaleAuthKey(value)
                 tailscaleAuthKey.summary = maskedSecretSummary(value)
             }
-            true
-        }
-
-        val scanSetupQr = findPreference<Preference>("settings_mdm_scan_setup_qr")
-        scanSetupQr?.setOnPreferenceClickListener {
-            launchSetupQrScanner()
             true
         }
 
@@ -341,7 +320,7 @@ class SettingsFragmentLauncher : PreferenceFragmentCompat() {
 
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
-            // Same path as setup over Wi-Fi / the setup QR: brings the tailnet up first, and keeps
+            // Same path as Set up over Wi-Fi: brings the tailnet up first, and keeps
             // the code for a retry if the server can't be reached right now.
             val outcome = enrollWithCode(appContext, serverUrl, enrollmentCode)
             withContext(Dispatchers.Main) { showEnrollOutcome(context, outcome) }
@@ -372,81 +351,6 @@ class SettingsFragmentLauncher : PreferenceFragmentCompat() {
             !mdm.pendingEnrollmentCode().isNullOrBlank() ->
                 getString(R.string.settings_mdm_enroll_status_retrying, status.first, status.second)
             else -> getString(R.string.settings_mdm_enroll_status_failed, status.first, status.second)
-        }
-    }
-
-    /**
-     * Launches ZXing's embedded scanner activity for the in-app "Scan setup QR" flow - the
-     * GrapheneOS-friendly counterpart to Android's native zero-touch QR provisioning (which has
-     * no trigger in that OS's setup wizard at all, see kid-phone-server's `handlers::provisioning`).
-     * Only meaningful once Device Owner is already granted some other way (currently
-     * `adb shell dpm set-device-owner`) - scanning here never touches Device Owner state itself,
-     * only the server URL/Tailscale key/enrollment code that would otherwise need typing in by
-     * hand across three separate preference dialogs.
-     */
-    private fun launchSetupQrScanner() {
-        val context = requireContext()
-        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-        val admin = ComponentName(context, MdmDeviceAdminReceiver::class.java)
-        if (dpm.isDeviceOwnerApp(context.packageName)) {
-            // Silent grant, same mechanism/precedent as QuickControls' other self-granted runtime
-            // permissions - a kid-phone parent scanning this during setup shouldn't need to
-            // navigate a system permission dialog first.
-            QuickControls.selfGrantPermission(context, dpm, admin, android.Manifest.permission.CAMERA)
-        }
-        scanSetupQrLauncher.launch(
-            ScanOptions()
-                // false told CaptureActivity to dynamically recompute the camera preview's
-                // rotation transform on the fly - but this app has no actual rotation handling of
-                // its own to match, and letting the transform recalculate against an Activity that
-                // in practice never rotates produced a badly skewed preview (a narrow off-center
-                // strip with diagonal artifacts, no visible framing rectangle) reported live.
-                // Locking to the orientation already in effect at launch sidesteps that
-                // recalculation entirely.
-                .setOrientationLocked(true)
-                .setBeepEnabled(false)
-                // Restricting to just QR (the only format this feature ever produces) skips
-                // decoding every frame against every other barcode symbology ZXing supports by
-                // default - a real, not cosmetic, difference in how fast/reliably a code is
-                // recognized, not just a validation nicety.
-                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                .setPrompt(getString(R.string.settings_mdm_scan_setup_qr_prompt))
-        )
-    }
-
-    private fun handleSetupQrScanResult(result: ScanIntentResult) {
-        val context = requireContext()
-        val contents = result.contents
-        if (contents == null) {
-            Toast.makeText(context, R.string.toast_mdm_scan_qr_cancelled, Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val extras = ProvisioningExtras.fromQrJson(contents)
-        if (extras == null) {
-            Toast.makeText(context, R.string.toast_mdm_scan_qr_invalid, Toast.LENGTH_LONG).show()
-            return
-        }
-
-        val appContext = context.applicationContext
-        CoroutineScope(Dispatchers.IO).launch {
-            val outcome = applyProvisioningExtras(appContext, extras)
-            withContext(Dispatchers.Main) {
-                showEnrollOutcome(context, outcome)
-                if (isAdded) {
-                    // Refresh preference summaries in place - applyProvisioningExtras persisted
-                    // new values this screen already read into local vals in onCreatePreferences,
-                    // so those closures' captured Preference views need an explicit update rather
-                    // than relying on a full screen recreation. Read the actual persisted values
-                    // back rather than trusting extras.tailscaleAuthKey directly - a blank value in
-                    // the scanned QR leaves whatever key was already configured untouched, and the
-                    // summary should reflect that instead of falsely showing "Not set".
-                    val mdm = LauncherPreferences.mdm()
-                    findPreference<Preference>(mdm.keys().serverUrl())?.summary = mdm.serverUrl()
-                    findPreference<Preference>(mdm.keys().tailscaleAuthKey())?.summary =
-                        tailscaleAuthKeySummary(context, mdm.tailscaleAuthKey())
-                }
-            }
         }
     }
 

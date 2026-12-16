@@ -13,6 +13,7 @@ import com.kidslauncher.mdm.server.dto.EnrollResponse
 import com.kidslauncher.mdm.server.dto.InstallProgressReport
 import com.kidslauncher.mdm.server.dto.JournalEntryUpload
 import com.kidslauncher.mdm.server.dto.LockedReportRequest
+import com.kidslauncher.mdm.server.dto.PhoneUnlockRequest
 import com.kidslauncher.mdm.server.dto.PolicyResponse
 import com.kidslauncher.mdm.server.dto.StatusReportRequest
 import com.kidslauncher.mdm.server.dto.TrackedAppUpdate
@@ -68,6 +69,9 @@ interface MdmApi {
 
     @POST("api/devices/locked-report")
     suspend fun sendLockedReport(@Body report: LockedReportRequest): Response<Unit>
+
+    @POST("api/devices/phone-unlock")
+    suspend fun reportPhoneUnlock(@Body request: PhoneUnlockRequest): Response<Unit>
 
     @GET("api/devices/apps")
     suspend fun getTrackedAppUpdates(): Response<List<TrackedAppUpdate>>

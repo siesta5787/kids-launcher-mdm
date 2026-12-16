@@ -37,8 +37,8 @@ android {
         applicationId = "com.kidslauncher.mdm"
         minSdk = 34
         targetSdk = 36
-        versionCode = 150
-        versionName = "0.61.0"
+        versionCode = 151
+        versionName = "0.62.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -138,7 +138,6 @@ dependencies {
     // In-app "Scan setup QR" flow (SettingsFragmentLauncher) - ZXing, not Google's ML Kit, to
     // match this project's existing avoid-Google/Play-Services-dependencies pattern (embedded
     // tsnet over the standalone Tailscale app, UnifiedPush over FCM, etc.). Zero GMS footprint.
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation(libs.androidx.activity)
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.appcompat)
